@@ -38,10 +38,13 @@ no aceptan imágenes.
 | Capturas automáticas de zona | "línea" de zona | `Mod + Alt + V` |
 | Captura manual (`Mod + Alt + S` con zona activa) | ambos | cualquiera de los dos |
 
-`Mod + Alt + V` ofrece la imagen para **un único** pegado, pulsa `Ctrl+V` por
-ti y en cuanto se pega restaura lo que tenías copiado. (Sin `wtype` instalado
-no puede pulsar `Ctrl+V`: deja la imagen lista para tu próximo `Ctrl+V`, una
-vez, y luego restaura igual.)
+`Mod + Alt + V` pone la imagen en el portapapeles, pulsa `Ctrl+V` por ti y
+1,5 s después restaura lo que tenías copiado (`ZONA_PASTE_HOLD` cambia ese
+tiempo). Sin `wtype` instalado no puede pulsar `Ctrl+V`: deja la imagen lista
+8 s para que pulses `Ctrl+V` tú, y luego restaura igual.
+
+Si en alguna app no pega, mira `$XDG_RUNTIME_DIR/zona-paste.log`: registra en
+qué ventana se intentó y cuándo la app leyó la imagen.
 
 Todas las capturas se guardan además en `~/Pictures/zona/`.
 
@@ -139,6 +142,7 @@ que no lo maneje.
 | `ZONA_DIR` | `~/Pictures/zona` | Carpeta donde se guardan las capturas |
 | `ZONA_STATE` | `$XDG_RUNTIME_DIR/zona` | Estado interno (zona, escritorio, PIDs, última captura) |
 | `ZONA_BAR_PROC` | `status.sh` | Nombre del proceso de la barra a refrescar |
+| `ZONA_PASTE_HOLD` | `1.5` | Segundos que la imagen sigue en el portapapeles tras `Mod+Alt+V` |
 
 La sensibilidad de la vigilancia (`INTERVAL`, `PIX_DIFF`, `MIN_FRAC`, `MIN_PIX`)
 está al principio de `bin/zona-vigia`.
@@ -157,7 +161,7 @@ zona shot     # captura de "línea" (la que usa el vigía)
 ## Cómo está hecho
 
 - `bin/zona` — lógica: estado, selección con `slurp`, captura con `grim`,
-  pegado único con `wl-copy --paste-once` + `wtype`.
+  pegado con `wl-copy` + `wtype` y restauración del portapapeles.
 - `bin/zona-marco` — el marco: superficie *layer-shell* en la capa overlay que
   cubre la pantalla, sin teclado y con región de entrada limitada a los 4
   tiradores de las esquinas (el resto de clics la atraviesan). Al soltar un
