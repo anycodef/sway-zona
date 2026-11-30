@@ -135,10 +135,23 @@ vigia_off() {
 # La ofrece para un único pegado (wl-copy --paste-once), pulsa Ctrl+V con wtype
 # y, al consumirse, restaura lo que tenías copiado. Sin wtype: queda lista para
 # tu próximo Ctrl+V (una vez) y luego se restaura igual.
+# Registro de cada pegado, para diagnosticar apps donde no pega
+PLOG="${XDG_RUNTIME_DIR:-/tmp}/zona-paste.log"
+plog() { printf '%s %s\n' "$(date +%H:%M:%S.%3N)" "$*" >>"$PLOG" 2>/dev/null || true; }
+
 pegar() {
-	local img prev tipo t cp espera=5
+	local img prev tipo t cp espera=5 app
 	img="$(cat "$STATE/ultima" 2>/dev/null)" || true
-	if [[ ! -s $img ]]; then avisar "No hay zona activa: actívala con Mod+Alt+S" 2500; return 0; fi
+	app="$(swaymsg -t get_tree 2>/dev/null | python3 -c '
+import json, sys
+def f(n):
+    if n.get("focused"): return "%s | %s" % (n.get("app_id") or (n.get("window_properties") or {}).get("class"), (n.get("name") or "")[:50])
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        r = f(c)
+        if r: return r
+print(f(json.load(sys.stdin)) or "?")' 2>/dev/null)" || app="?"
+	plog "--- pegar en [$app] img=${img:-NINGUNA}"
+	if [[ ! -s $img ]]; then plog "sin captura"; avisar "No hay zona activa: actívala con Mod+Alt+S" 2500; return 0; fi
 	# Guardar el portapapeles actual (su mejor tipo: imagen o texto)
 	prev="$(mktemp "${TMPDIR:-/tmp}/zona-clip.XXXXXX")"
 	tipo=""
@@ -152,13 +165,14 @@ pegar() {
 	cp=$!
 	sleep 0.1
 	if command -v wtype >/dev/null; then
-		wtype -M ctrl -k v -m ctrl
+		wtype -M ctrl -k v -m ctrl; plog "wtype rc=$? (portapapeles previo: ${tipo:-vacío})"
 	else
 		espera=60
 		avisar "Captura lista: pégala con Ctrl+V (una vez)" 2000
 	fi
 	# Esperar a que se consuma el pegado (o rendirse), y restaurar
 	for ((t = 0; t < espera * 10; t++)); do kill -0 "$cp" 2>/dev/null || break; sleep 0.1; done
+	if kill -0 "$cp" 2>/dev/null; then plog "la app NO pidió la imagen en ${espera}s"; else plog "la app pidió la imagen a los ~$((t * 100)) ms"; fi
 	kill "$cp" 2>/dev/null || true
 	wait "$cp" 2>/dev/null || true
 	if [[ -n $tipo ]]; then wl-copy --type "$tipo" <"$prev"; else wl-copy --clear; fi
