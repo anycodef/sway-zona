@@ -42,11 +42,18 @@ marco_on() {
 }
 
 # Manda SIGUSR1 solo si el proceso ya lo captura (SigCgt, bit 10). Sin manejador,
-# SIGUSR1 lo mataría: pasa con un marco que aún está arrancando.
+# SIGUSR1 lo mataría: pasa con un marco que aún está arrancando o con una barra
+# de estado que no lo usa.
 usr1() {
 	local cgt
 	cgt="$(sed -n 's/^SigCgt:\s*//p' "/proc/$1/status" 2>/dev/null)" || return 0
 	if (( 16#${cgt:-0} & 0x200 )); then kill -USR1 "$1" 2>/dev/null || true; fi
+}
+
+# Refresca la barra de estado al instante (indicador "* Zona:N", ver README)
+barra() {
+	local pid
+	for pid in $(pgrep -x "${ZONA_BAR_PROC:-status.sh}" || true); do usr1 "$pid"; done
 }
 
 avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
@@ -123,11 +130,13 @@ principal() {
 	if [[ -s $GEOMF ]]; then
 		marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
 		vigia_on
+		barra
 		capturar
 		return 0
 	fi
 	elegir || exit 0
 	vigia_on
+	barra
 	avisar "Vigilando la zona: capturo cada vez que cambie.
 Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3000
 }
@@ -135,8 +144,8 @@ Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3000
 case "${1:-}" in
 	"")   principal ;;
 	shot) if [[ -s $GEOMF ]]; then capturar quiet; fi ;;
-	set)  elegir || true ;;
+	set)  elegir || true; barra ;;
 	auto) if vigia_pid >/dev/null; then vigia_off; else [[ -s $GEOMF ]] || elegir || exit 0; vigia_on; fi ;;
-	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF" ;;
+	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF"; barra ;;
 	*)    echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
 esac
