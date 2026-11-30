@@ -10,6 +10,7 @@
 #   (solo terminal)  zona set   cambiar la zona · zona auto   alternar vigilancia
 #                    zona shot  captura "de línea" (la que usa el vigía)
 #
+# Arrastrando una esquina del marco se redimensiona la zona.
 # La zona pertenece al escritorio donde la eliges: en otro escritorio el marco
 # se oculta y no se captura nada hasta que vuelvas.
 #

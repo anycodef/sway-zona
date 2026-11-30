@@ -2,9 +2,11 @@
 """zona-marco "X,Y WxH" PIDFILE
 
 Dibuja un marco tenue alrededor de la región (por fuera, para que nunca salga
-en la captura). Es una capa overlay de layer-shell: sin foco de teclado, los
-clics la atraviesan y está por encima de todo, incluso de ventanas a pantalla
-completa. SIGUSR1 = parpadeo de confirmación, SIGTERM = cerrar.
+en la captura). Es una capa overlay de layer-shell que cubre la pantalla, sin
+foco de teclado y por encima de todo, incluso de ventanas a pantalla completa.
+Los clics la atraviesan salvo en las 4 esquinas: arrastrando una se redimensiona
+la zona, y al soltar se guarda en STATE/geom (el vigía y las capturas la usan
+desde ahí). SIGUSR1 = parpadeo de confirmación, SIGTERM = cerrar.
 
 Pertenece al escritorio guardado en STATE/ws: se suscribe a los eventos de
 escritorio de sway y solo se muestra mientras ese escritorio está a la vista.
@@ -25,6 +27,7 @@ import gi
 signal.signal(signal.SIGUSR1, signal.SIG_IGN)
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 try:
     gi.require_version("GtkLayerShell", "0.1")
 except ValueError:
@@ -32,12 +35,15 @@ except ValueError:
                     "No puedo dibujar el marco: falta gtk-layer-shell.\n"
                     "sudo pacman -S gtk-layer-shell"])
     sys.exit(1)
-from gi.repository import GLib, Gtk, GtkLayerShell  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 GAP = 2        # px libres entre la región y el marco
 CORNER = 16    # largo de las esquinas resaltadas
-PAD = GAP + 4  # margen total que ocupa el marco fuera de la región
 FLASH_MS = 220
+HANDLE = 18    # lado del tirador de cada esquina (px)
+HANDLE_IN = 3  # cuánto se mete el tirador dentro de la región
+MIN_SIDE = 16  # tamaño mínimo de la zona al redimensionar
+CURSORS = ("nw-resize", "ne-resize", "sw-resize", "se-resize")
 
 m = re.fullmatch(r"(-?\d+),(-?\d+) (\d+)x(\d+)", sys.argv[1].strip())
 if not m:
@@ -49,11 +55,9 @@ win = Gtk.Window()
 mon = win.get_display().get_monitor_at_point(x + w // 2, y + h // 2)
 mg = mon.get_geometry()
 
-# Rectángulo de la superficie, en coordenadas del monitor, recortado a él
-lx, ty = x - mg.x, y - mg.y
-L, T = max(lx - PAD, 0), max(ty - PAD, 0)
-R, B = min(lx + w + PAD, mg.width), min(ty + h + PAD, mg.height)
-zx, zy = lx - L, ty - T  # región dentro de la superficie
+# La superficie cubre el monitor: la región en coordenadas de la superficie
+# es la del monitor. zx, zy, w, h cambian al redimensionar.
+zx, zy = x - mg.x, y - mg.y
 
 GtkLayerShell.init_for_window(win)
 GtkLayerShell.set_namespace(win, "zona")
@@ -61,11 +65,9 @@ GtkLayerShell.set_monitor(win, mon)
 GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
 GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
 GtkLayerShell.set_exclusive_zone(win, -1)  # no lo desplaza la barra
-GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.LEFT, True)
-GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
-GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, L)
-GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, T)
-win.set_size_request(R - L, B - T)
+for _e in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT,
+           GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
+    GtkLayerShell.set_anchor(win, _e, True)
 win.set_app_paintable(True)
 visual = win.get_screen().get_rgba_visual()
 if visual:
@@ -73,6 +75,8 @@ if visual:
 
 flash = False
 auto = False
+hover = None  # esquina bajo el puntero (0..3)
+drag = None   # (esquina, x fija, y fija, desfase x, desfase y) mientras se arrastra
 state = os.path.dirname(pidfile) if pidfile else None
 vigia_pidf = os.path.join(state, "vigia.pid") if state else None
 
@@ -99,7 +103,13 @@ def ws_visible():
 
 
 def sync_visibility():
-    win.set_visible(ws_visible())
+    vis = ws_visible()
+    if vis != win.get_visible():
+        win.set_visible(vis)
+        if vis:
+            # La superficie cubre la pantalla: al volver a mostrarse hay que
+            # reaplicar la región de entrada o bloquearía todos los clics.
+            update_input_region()
 
 
 def on_ws_event(fd, cond):
@@ -132,13 +142,118 @@ def rect(cr, off):
     cr.rectangle(zx - off, zy - off, w + 2 * off, h + 2 * off)
 
 
-def corners(cr, off):
+def corner_pts(off):
+    """(x, y, dx, dy) de cada esquina; dx/dy apuntan hacia dentro de la región."""
     x0, y0, x1, y1 = zx - off, zy - off, zx + w + off, zy + h + off
+    return ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1))
+
+
+def corners(cr, off, only=None):
     c = min(CORNER, w // 3 + 1, h // 3 + 1)
-    for (cx, cy, dx, dy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+    for i, (cx, cy, dx, dy) in enumerate(corner_pts(off)):
+        if only is not None and i != only:
+            continue
         cr.move_to(cx + dx * c, cy)
         cr.line_to(cx, cy)
         cr.line_to(cx, cy + dy * c)
+
+
+def handle_rects():
+    """Zona sensible de cada esquina: casi toda por fuera de la región."""
+    out = HANDLE - HANDLE_IN
+    rs = []
+    for (cx, cy, dx, dy) in corner_pts(0):
+        hx = cx - out if dx > 0 else cx - HANDLE_IN
+        hy = cy - out if dy > 0 else cy - HANDLE_IN
+        rs.append((int(hx), int(hy), HANDLE, HANDLE))
+    return rs
+
+
+def handle_at(px, py):
+    for i, (hx, hy, hw, hh) in enumerate(handle_rects()):
+        if hx <= px < hx + hw and hy <= py < hy + hh:
+            return i
+    return None
+
+
+def update_input_region():
+    """Los clics solo los recibe el marco en sus 4 tiradores."""
+    reg = cairo.Region()
+    for r in handle_rects():
+        reg.union(cairo.RectangleInt(*r))
+    win.input_shape_combine_region(reg)
+
+
+def save_geom():
+    """Guarda la zona nueva (coordenadas globales) si la zona sigue activa."""
+    if not state:
+        return
+    path = os.path.join(state, "geom")
+    if not os.path.exists(path):
+        return
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(f"{zx + mg.x},{zy + mg.y} {w}x{h}\n")
+    os.replace(tmp, path)
+
+
+def set_cursor(name):
+    gw = win.get_window()
+    if gw:
+        gw.set_cursor(Gdk.Cursor.new_from_name(win.get_display(), name) if name else None)
+
+
+def on_press(_w, ev):
+    global drag
+    i = handle_at(ev.x, ev.y)
+    if ev.button != 1 or i is None:
+        return False
+    (cx, cy, _dx, _dy) = corner_pts(0)[i]
+    ox, oy = corner_pts(0)[3 - i][:2]  # esquina opuesta: queda fija
+    drag = (i, ox, oy, cx - ev.x, cy - ev.y)
+    return True
+
+
+def on_motion(_w, ev):
+    global zx, zy, w, h, hover
+    if drag is None:
+        i = handle_at(ev.x, ev.y)
+        if i != hover:
+            hover = i
+            set_cursor(CURSORS[i] if i is not None else None)
+            win.queue_draw()
+        return False
+    _i, ox, oy, offx, offy = drag
+    px = min(max(ev.x + offx, 0), mg.width)
+    py = min(max(ev.y + offy, 0), mg.height)
+    nx, nw = (px, ox - px) if px < ox else (ox, px - ox)
+    ny, nh = (py, oy - py) if py < oy else (oy, py - oy)
+    if nw >= MIN_SIDE and nh >= MIN_SIDE:
+        zx, zy, w, h = int(nx), int(ny), int(nw), int(nh)
+        win.queue_draw()
+    return True
+
+
+def on_release(_w, ev):
+    global drag, hover
+    if drag is None or ev.button != 1:
+        return False
+    drag = None
+    update_input_region()
+    save_geom()
+    hover = handle_at(ev.x, ev.y)
+    set_cursor(CURSORS[hover] if hover is not None else None)
+    win.queue_draw()
+    return True
+
+
+def on_leave(_w, _ev):
+    global hover
+    if drag is None and hover is not None:
+        hover = None
+        set_cursor(None)
+        win.queue_draw()
+    return False
 
 
 def on_draw(_w, cr):
@@ -175,6 +290,17 @@ def on_draw(_w, cr):
         cr.set_source_rgba(1, 1, 1, 0.85)
     corners(cr, GAP + 1)
     cr.stroke()
+    # Esquina agarrable bajo el puntero (o arrastrándose): más gruesa y opaca
+    active = drag[0] if drag is not None else hover
+    if active is not None:
+        cr.set_line_width(4)
+        cr.set_source_rgba(0, 0, 0, 0.5)
+        corners(cr, GAP + 3, only=active)
+        cr.stroke()
+        cr.set_line_width(3)
+        cr.set_source_rgba(1, 1, 1, 1)
+        corners(cr, GAP + 2, only=active)
+        cr.stroke()
 
 
 def end_flash():
@@ -204,9 +330,15 @@ try:  # PyGObject >= 3.52 movió unix_signal_add a GLibUnix
 except (ValueError, ImportError):
     signal_add = GLib.unix_signal_add
 
+win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+               | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
 win.connect("draw", on_draw)
 win.connect("destroy", Gtk.main_quit)
-win.input_shape_combine_region(cairo.Region())  # los clics atraviesan el marco
+win.connect("button-press-event", on_press)
+win.connect("motion-notify-event", on_motion)
+win.connect("button-release-event", on_release)
+win.connect("leave-notify-event", on_leave)
+update_input_region()  # los clics atraviesan el marco salvo en las esquinas
 signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
 signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
 signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
@@ -219,6 +351,7 @@ refresh_auto()
 GLib.timeout_add(500, refresh_auto)  # rojo mientras el vigía esté activo
 if ws_visible():
     win.show_all()
+    update_input_region()
 subscribe()
 Gtk.main()
 

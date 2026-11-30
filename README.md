@@ -36,6 +36,14 @@ vez, y luego restaura igual.)
 
 Todas las capturas se guardan además en `~/Pictures/zona/`.
 
+### Ajustar la zona con el ratón
+
+Arrastra cualquiera de las **4 esquinas** del marco para agrandar o achicar la
+zona. Al pasar el ratón por una esquina, el cursor cambia y la esquina se
+resalta; al soltar, la zona nueva queda guardada y la vigilancia sigue con ella
+(el cambio de tamaño no cuenta como "la zona cambió", así que no dispara una
+captura). Fuera de las esquinas, el marco deja pasar todos los clics.
+
 ### La zona pertenece a su escritorio
 
 Si enmarcas algo en el escritorio 2 y te vas al 1, el marco desaparece del 1 y
@@ -141,9 +149,11 @@ zona shot     # captura de "línea" (la que usa el vigía)
 
 - `bin/zona` — lógica: estado, selección con `slurp`, captura con `grim`,
   pegado único con `wl-copy --paste-once` + `wtype`.
-- `bin/zona-marco` — el marco: superficie *layer-shell* en la capa overlay, sin
-  teclado y con región de entrada vacía (los clics la atraviesan). Se suscribe
-  a los eventos de escritorio de sway y solo se muestra en el suyo.
+- `bin/zona-marco` — el marco: superficie *layer-shell* en la capa overlay que
+  cubre la pantalla, sin teclado y con región de entrada limitada a los 4
+  tiradores de las esquinas (el resto de clics la atraviesan). Al soltar un
+  tirador escribe la zona nueva en `STATE/geom`. Se suscribe a los eventos de
+  escritorio de sway y solo se muestra en el suyo.
 - `bin/zona-vigia` — la vigilancia: compara muestras (solo con su escritorio a
   la vista) y llama a `zona shot`.
 
