@@ -15,9 +15,9 @@ import sys
 import cairo
 import gi
 
-# Ignorar USR1 desde el primer instante: zona puede avisar antes de que
+# Ignorar USR1/USR2 desde el primer instante: zona puede avisar antes de que
 # la ventana exista y, sin manejador, la señal mataría el proceso.
-for _s in (signal.SIGUSR1,):
+for _s in (signal.SIGUSR1, signal.SIGUSR2):
     signal.signal(_s, signal.SIG_IGN)
 
 gi.require_version("Gtk", "3.0")
@@ -62,6 +62,8 @@ if visual:
     win.set_visual(visual)
 
 flash = False
+auto = False
+vigia_pidf = os.path.join(os.path.dirname(pidfile), "vigia.pid") if pidfile else None
 
 
 def rect(cr, off):
@@ -89,11 +91,15 @@ def on_draw(_w, cr):
         cr.stroke()
         return
     # Línea fina: halo oscuro + línea clara -> se ve en fondos claros y oscuros
+    # (en modo auto la línea y las esquinas pasan a rojo suave: "estoy vigilando")
     cr.set_line_width(1)
     cr.set_source_rgba(0, 0, 0, 0.30)
     rect(cr, GAP + 1.5)
     cr.stroke()
-    cr.set_source_rgba(1, 1, 1, 0.40)
+    if auto:
+        cr.set_source_rgba(1, 0.35, 0.35, 0.65)
+    else:
+        cr.set_source_rgba(1, 1, 1, 0.40)
     rect(cr, GAP + 0.5)
     cr.stroke()
     # Esquinas algo más marcadas
@@ -101,7 +107,10 @@ def on_draw(_w, cr):
     cr.set_source_rgba(0, 0, 0, 0.45)
     corners(cr, GAP + 2)
     cr.stroke()
-    cr.set_source_rgba(1, 1, 1, 0.85)
+    if auto:
+        cr.set_source_rgba(1, 0.3, 0.3, 0.95)
+    else:
+        cr.set_source_rgba(1, 1, 1, 0.85)
     corners(cr, GAP + 1)
     cr.stroke()
 
@@ -121,6 +130,13 @@ def on_usr1():
     return True
 
 
+def on_usr2():
+    global auto
+    auto = bool(vigia_pidf and os.path.exists(vigia_pidf))
+    win.queue_draw()
+    return True
+
+
 def on_quit():
     Gtk.main_quit()
     return False
@@ -130,6 +146,7 @@ win.connect("draw", on_draw)
 win.connect("destroy", Gtk.main_quit)
 win.input_shape_combine_region(cairo.Region())  # los clics atraviesan el marco
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, on_usr2)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
 

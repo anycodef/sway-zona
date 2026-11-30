@@ -4,11 +4,12 @@
 #
 #   $mod+Alt+s   zona          capturar la zona (si aún no hay, primero la eliges)
 #   $mod+Alt+r   zona set      cambiar la zona   (Esc en la selección = conservar la anterior)
-#   $mod+Alt+q   zona off      salir del modo    (quita el marco)
+#   $mod+Alt+a   zona auto     captura sola cada vez que la zona cambia (otra vez = parar)
+#   $mod+Alt+q   zona off      salir del modo    (quita el marco y para el auto)
 #
 # Cada captura va al portapapeles y a $ZONA_DIR (por defecto ~/Pictures/zona),
 # así no pierdes las anteriores. El marco se dibuja por FUERA de la región,
-# nunca sale en la imagen; parpadea en verde al capturar.
+# nunca sale en la imagen; parpadea en verde al capturar y se pone rojo en auto.
 set -euo pipefail
 
 STATE="${ZONA_STATE:-${XDG_RUNTIME_DIR:-/tmp}/zona}"
@@ -42,7 +43,7 @@ elegir() {
 	mkdir -p "$STATE"
 	printf '%s\n' "$g" >"$GEOMF"
 	marco_on "$g"
-	((nuevo)) && avisar "Mod+Alt+S captura · Mod+Alt+R cambia zona · Mod+Alt+Q sale"
+	((nuevo)) && avisar "Mod+Alt+S captura · Mod+Alt+A auto · Mod+Alt+R cambia zona · Mod+Alt+Q sale"
 	return 0
 }
 
@@ -60,9 +61,40 @@ capturar() {
 	if p=$(marco_pid); then kill -USR1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
 }
 
+VPIDF="$STATE/vigia.pid"
+VIGIA="$(dirname "$(readlink -f "$0")")/zona-vigia"
+vigia_pid() {
+	local p
+	[[ -s $VPIDF ]] || return 1
+	p="$(<"$VPIDF")"
+	grep -qs zona-vigia "/proc/$p/cmdline" || return 1
+	echo "$p"
+}
+redibujar() { local p; if p=$(marco_pid); then kill -USR2 "$p" 2>/dev/null || true; fi; }
+vigia_off() {
+	local p
+	if p=$(vigia_pid); then kill "$p" 2>/dev/null || true; fi
+	rm -f "$VPIDF"
+	redibujar
+}
+auto() {
+	if vigia_pid >/dev/null; then
+		vigia_off
+		avisar "Auto: apagado" 1500
+		return 0
+	fi
+	[[ -s $GEOMF ]] || elegir || exit 0
+	marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
+	setsid "$VIGIA" "$STATE" "$(readlink -f "$0")" </dev/null >/dev/null 2>&1 &
+	echo $! >"$VPIDF"
+	redibujar
+	avisar "Auto: capturo cada vez que la zona cambie (Mod+Alt+A para parar)" 2500
+}
+
 case "${1:-}" in
 	"" | shot) capturar ;;
 	set)       elegir || true ;;
-	off)       marco_off; rm -f "$GEOMF" ;;
-	*)         echo "uso: zona [shot|set|off]" >&2; exit 2 ;;
+	auto)      auto ;;
+	off)       vigia_off; marco_off; rm -f "$GEOMF" ;;
+	*)         echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
 esac
