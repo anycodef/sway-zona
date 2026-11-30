@@ -57,10 +57,16 @@ tamaño nuevo y la vigilancia sigue con ella. Fuera de las esquinas, el marco de
 
 ### La zona pertenece a su escritorio
 
-Si enmarcas algo en el escritorio 2 y te vas al 1, el marco desaparece del 1 y
-no se captura nada (lo que haya en esas coordenadas del 1 no es tu zona). Al
-volver al 2, el marco reaparece y la vigilancia sigue; si la zona cambió
-mientras no estabas, se captura en cuanto la ves quieta.
+Si enmarcas algo en el escritorio 2 y te vas al 1, el marco desaparece del 1
+(solo se ve en su escritorio) pero **la vigilancia sigue**: si la zona está
+sobre una sola ventana (lo normal: un navegador, una VM, un panel de
+monitoreo), zona captura *esa ventana* aunque no esté a la vista, y recorta tu
+zona. `Mod + Alt + V` pega lo último desde cualquier escritorio.
+
+Si la zona abarca varias ventanas (o la ventana se cierra), se captura la
+pantalla, y eso solo es posible con el escritorio a la vista: al volver al 2
+se retoma, y si la zona cambió mientras no estabas, se captura en cuanto la
+ves quieta.
 
 ### Lo que verás
 
@@ -169,8 +175,10 @@ zona shot     # captura de "línea" (la que usa el vigía)
   tiradores de las esquinas (el resto de clics la atraviesan). Al soltar un
   tirador escribe la zona nueva en `STATE/geom`. Se suscribe a los eventos de
   escritorio de sway y solo se muestra en el suyo.
-- `bin/zona-vigia` — la vigilancia: compara muestras (solo con su escritorio a
-  la vista) y llama a `zona shot`.
+- `bin/zona_grab.py` — obtiene la imagen de la zona: captura la ventana que
+  hay debajo con `grim -T` (funciona en escritorios ocultos) y recorta, o
+  captura la región de pantalla con `grim -g` si no hay una sola ventana.
+- `bin/zona-vigia` — la vigilancia: compara muestras y llama a `zona shot`.
 
 Tests del detector (no necesitan Wayland):
 

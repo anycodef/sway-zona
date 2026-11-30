@@ -12,8 +12,9 @@ pensado también para paneles de monitoreo donde solo cambian números. Para que
 un cursor que parpadea no dispare capturas sin fin, un estado igual a una de
 las dos últimas capturas no se vuelve a capturar.
 Sigue la zona si la cambias; termina si la zona desaparece (zona off).
-Solo mira cuando el escritorio de la zona está a la vista: en otro escritorio
-no muestrea ni captura (lo que haya en esas coordenadas no es tu zona).
+Si la zona está sobre una sola ventana, la mira capturando esa ventana, así
+que sigue funcionando desde otro escritorio. Si no, solo mira mientras el
+escritorio de la zona está a la vista (ver zona_grab.py).
 """
 import os
 import signal
@@ -22,9 +23,9 @@ import sys
 import time
 
 import numpy as np
-from PIL import Image
-import io
-import json
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import zona_grab  # noqa: E402
 
 INTERVAL = 0.4      # s entre muestras
 PIX_DIFF = 24       # diferencia de gris para contar un píxel como cambiado
@@ -32,7 +33,6 @@ MIN_PIX = 15        # píxeles cambiados para decir "cambió" (un dígito ya cue
 
 state, zona = sys.argv[1], sys.argv[2]
 geomf = os.path.join(state, "geom")
-wsf = os.path.join(state, "ws")
 running = True
 
 
@@ -53,28 +53,11 @@ def read_geom():
         return None
 
 
-def zona_visible():
-    """¿Está a la vista el escritorio de la zona? Sin escritorio guardado: sí."""
-    try:
-        with open(wsf) as f:
-            ws = f.read().strip()
-    except OSError:
-        return True
-    if not ws:
-        return True
-    r = subprocess.run(["swaymsg", "-t", "get_workspaces"], capture_output=True)
-    try:
-        return any(w["name"] == ws and w["visible"] for w in json.loads(r.stdout))
-    except (ValueError, TypeError, KeyError):
-        return True
-
-
-def sample(geom):
-    r = subprocess.run(["grim", "-t", "ppm", "-g", geom, "-"],
-                       capture_output=True)
-    if r.returncode != 0:
+def sample():
+    img = zona_grab.grab(state)
+    if img is None:
         return None
-    return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("L"), dtype=np.int16)
+    return np.asarray(img.convert("L"), dtype=np.int16)
 
 
 def changed(a, b):
@@ -87,9 +70,9 @@ geom = read_geom()
 base = prev = None
 recent = []  # las dos últimas capturas (anti-parpadeo)
 while running and geom:
-    # En otro escritorio no se muestrea; prev=None obliga a ver 2 muestras
-    # iguales al volver antes de capturar (la vuelta no cuenta como "quieto").
-    cur = sample(geom) if zona_visible() else None
+    # Si ahora no se puede mirar (modo pantalla y otro escritorio), prev=None
+    # obliga a ver 2 muestras iguales al volver (la vuelta no cuenta como "quieto").
+    cur = sample()
     if cur is None:
         prev = None
     else:

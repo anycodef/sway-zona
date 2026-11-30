@@ -12,7 +12,8 @@
 #
 # Arrastrando una esquina del marco se redimensiona la zona.
 # La zona pertenece al escritorio donde la eliges: en otro escritorio el marco
-# se oculta y no se captura nada hasta que vuelvas.
+# se oculta. Si la zona está sobre una sola ventana, se sigue capturando desde
+# cualquier escritorio (se captura la ventana); si no, solo con ella a la vista.
 #
 # Las capturas automáticas NO tocan el portapapeles: van a la "línea" de zona
 # (se pegan con Mod+Alt+V) y a $ZONA_DIR (por defecto ~/Pictures/zona). La
@@ -62,6 +63,8 @@ barra() {
 avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
 
 WSF="$STATE/ws"
+WINF="$STATE/win"
+GRAB="$(dirname "$(readlink -f "$0")")/zona_grab.py"
 
 # Escritorio visible en la pantalla que contiene el centro de la zona
 ws_de_zona() {
@@ -75,21 +78,15 @@ for o in json.load(sys.stdin):
         print(o.get("current_workspace") or ""); break
 ' "$1"
 }
-# ¿Está a la vista el escritorio de la zona? (sin escritorio guardado = sí)
-zona_visible() {
-	[[ -s $WSF ]] || return 0
-	swaymsg -t get_workspaces | python3 -c '
-import json, sys
-sys.exit(0 if any(w["name"] == sys.argv[1] and w["visible"] for w in json.load(sys.stdin)) else 1)
-' "$(<"$WSF")"
-}
-
 elegir() {
 	local g
 	g="$(slurp -d)" || return 1          # Esc = cancelar (se conserva la zona anterior)
 	mkdir -p "$STATE"
 	printf '%s\n' "$g" >"$GEOMF"
 	ws_de_zona "$g" >"$WSF" || true
+	# Si la zona cae sobre una sola ventana, se captura esa ventana (grim -T):
+	# así sigue funcionando aunque te vayas a otro escritorio.
+	python3 "$GRAB" --window-at "$g" "$(<"$WSF")" >"$WINF" 2>/dev/null || : >"$WINF"
 	marco_on "$g"
 	return 0
 }
@@ -99,13 +96,13 @@ elegir() {
 capturar() {
 	local modo=$1 g out p
 	g="$(<"$GEOMF")"
-	if ! zona_visible; then
-		[[ $modo == auto ]] || avisar "La zona está en el escritorio $(<"$WSF")" 1500
-		return 0
-	fi
 	mkdir -p "$OUTDIR"
 	out="$OUTDIR/zona-$(date +%Y%m%d-%H%M%S-%3N).png"
-	grim -g "$g" "$out"
+	if ! python3 "$GRAB" "$STATE" png >"$out"; then
+		rm -f "$out"
+		[[ $modo == auto ]] || avisar "No puedo capturar la zona desde aquí: está en el escritorio $(<"$WSF")" 2000
+		return 0
+	fi
 	printf '%s\n' "$out" >"$STATE/ultima"
 	[[ $modo == manual ]] && wl-copy --type image/png <"$out"
 	if p=$(marco_pid); then usr1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
@@ -199,6 +196,6 @@ case "${1:-}" in
 	paste) pegar ;;
 	set)  elegir || true; barra ;;
 	auto) if vigia_pid >/dev/null; then vigia_off; else [[ -s $GEOMF ]] || elegir || exit 0; vigia_on; fi ;;
-	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF" "$STATE/ultima"; barra ;;
+	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF" "$WINF" "$STATE/ultima"; barra ;;
 	*)    echo "uso: zona [shot|paste|set|auto|off]" >&2; exit 2 ;;
 esac

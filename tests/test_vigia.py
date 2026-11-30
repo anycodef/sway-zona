@@ -41,16 +41,21 @@ def big(digit=None, cursor=False):
     return b.getvalue()
 
 
-def run(seq, visible=None, resize_at=None):
+def run(seq, visible=None, resize_at=None, window=False):
     """Feed `seq` as successive grim samples; return sample indexes that triggered a shot.
 
     `visible`, if given, is one bool per loop iteration: whether the zone's
     workspace ("2") is on screen. Hidden iterations consume no sample.
+    `window`: the zone was selected over a window ("W", 100x50 at 0,0), so it
+    is captured with `grim -T` whether its workspace is visible or not.
     """
     state = tempfile.mkdtemp()
     geom = os.path.join(state, "geom")
     with open(geom, "w") as f:
-        f.write("0,0 200x100\n")
+        f.write("0,0 100x50\n" if window else "0,0 200x100\n")
+    if window:
+        with open(os.path.join(state, "win"), "w") as f:
+            f.write("W\n")
     if visible is not None:
         with open(os.path.join(state, "ws"), "w") as f:
             f.write("2\n")
@@ -62,6 +67,12 @@ def run(seq, visible=None, resize_at=None):
 
     def fake_run(cmd, **_):
         r = R()
+        if cmd[:3] == ["swaymsg", "-t", "get_tree"]:
+            r.stdout = json.dumps({"type": "root", "nodes": [{"type": "workspace", "name": "2", "nodes": [{
+                "pid": 1, "foreign_toplevel_identifier": "W", "visible": False,
+                "rect": {"x": 0, "y": 0, "width": 100, "height": 50},
+                "window_rect": {"x": 0, "y": 0, "width": 100, "height": 50}}]}]}).encode()
+            return r
         if cmd[0] == "swaymsg":
             vis = visible[it[0]] if it[0] < len(visible) else True
             it[0] += 1
@@ -140,6 +151,13 @@ def test_blinking_block_cursor_is_captured_at_most_once():
     assert run(seq + [big(5)] * 2) == [0, 3, 11]
 
 
+def test_window_zone_is_watched_from_another_workspace():
+    # Zone over a single window: its workspace is never visible, yet changes
+    # are captured because the window itself is grabbed (grim -T).
+    seq = [frame(50)] * 3 + [frame(200)] * 3
+    assert run(seq, visible=[False] * 20, window=True) == [0, 4]
+
+
 if __name__ == "__main__":
     test_first_sample_is_captured()
     test_caret_blink_is_ignored()
@@ -148,4 +166,5 @@ if __name__ == "__main__":
     test_resizing_the_zone_captures_it_again()
     test_single_digit_change_in_large_zone_is_captured()
     test_blinking_block_cursor_is_captured_at_most_once()
+    test_window_zone_is_watched_from_another_workspace()
     print("ok")
