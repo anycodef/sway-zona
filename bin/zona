@@ -9,6 +9,9 @@
 #   (solo terminal)  zona set   cambiar la zona · zona auto   alternar vigilancia
 #                    zona shot  capturar sin activar nada
 #
+# La zona pertenece al escritorio donde la eliges: en otro escritorio el marco
+# se oculta y no se captura nada hasta que vuelvas.
+#
 # Cada captura va al portapapeles y a $ZONA_DIR (por defecto ~/Pictures/zona),
 # así no pierdes las anteriores.
 #
@@ -48,11 +51,35 @@ usr1() {
 
 avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
 
+WSF="$STATE/ws"
+
+# Escritorio visible en la pantalla que contiene el centro de la zona
+ws_de_zona() {
+	swaymsg -t get_outputs | python3 -c '
+import json, re, sys
+x, y, w, h = map(int, re.fullmatch(r"(-?\d+),(-?\d+) (\d+)x(\d+)", sys.argv[1]).groups())
+cx, cy = x + w // 2, y + h // 2
+for o in json.load(sys.stdin):
+    r = o["rect"]
+    if o.get("active") and r["x"] <= cx < r["x"] + r["width"] and r["y"] <= cy < r["y"] + r["height"]:
+        print(o.get("current_workspace") or ""); break
+' "$1"
+}
+# ¿Está a la vista el escritorio de la zona? (sin escritorio guardado = sí)
+zona_visible() {
+	[[ -s $WSF ]] || return 0
+	swaymsg -t get_workspaces | python3 -c '
+import json, sys
+sys.exit(0 if any(w["name"] == sys.argv[1] and w["visible"] for w in json.load(sys.stdin)) else 1)
+' "$(<"$WSF")"
+}
+
 elegir() {
 	local g
 	g="$(slurp -d)" || return 1          # Esc = cancelar (se conserva la zona anterior)
 	mkdir -p "$STATE"
 	printf '%s\n' "$g" >"$GEOMF"
+	ws_de_zona "$g" >"$WSF" || true
 	marco_on "$g"
 	return 0
 }
@@ -60,6 +87,10 @@ elegir() {
 capturar() {
 	local g out p
 	g="$(<"$GEOMF")"
+	if ! zona_visible; then
+		[[ ${1:-} == quiet ]] || avisar "La zona está en el escritorio $(<"$WSF")" 1500
+		return 0
+	fi
 	mkdir -p "$OUTDIR"
 	out="$OUTDIR/zona-$(date +%Y%m%d-%H%M%S-%3N).png"
 	grim -g "$g" "$out"
@@ -103,9 +134,9 @@ Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3000
 
 case "${1:-}" in
 	"")   principal ;;
-	shot) if [[ -s $GEOMF ]]; then capturar; fi ;;
+	shot) if [[ -s $GEOMF ]]; then capturar quiet; fi ;;
 	set)  elegir || true ;;
 	auto) if vigia_pid >/dev/null; then vigia_off; else [[ -s $GEOMF ]] || elegir || exit 0; vigia_on; fi ;;
-	off)  vigia_off; marco_off; rm -f "$GEOMF" ;;
+	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF" ;;
 	*)    echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
 esac

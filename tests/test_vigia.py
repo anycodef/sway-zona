@@ -4,6 +4,7 @@ grim and `zona shot` are faked, so it runs anywhere (no Wayland needed):
     python3 tests/test_vigia.py
 """
 import io
+import json
 import os
 import runpy
 import subprocess
@@ -27,13 +28,20 @@ def frame(v, caret=False):
     return b.getvalue()
 
 
-def run(seq):
-    """Feed `seq` as successive grim samples; return sample indexes that triggered a shot."""
+def run(seq, visible=None):
+    """Feed `seq` as successive grim samples; return sample indexes that triggered a shot.
+
+    `visible`, if given, is one bool per loop iteration: whether the zone's
+    workspace ("2") is on screen. Hidden iterations consume no sample.
+    """
     state = tempfile.mkdtemp()
     geom = os.path.join(state, "geom")
     with open(geom, "w") as f:
         f.write("0,0 200x100\n")
-    shots, i = [], [0]
+    if visible is not None:
+        with open(os.path.join(state, "ws"), "w") as f:
+            f.write("2\n")
+    shots, i, it = [], [0], [0]
 
     class R:
         returncode = 0
@@ -41,6 +49,13 @@ def run(seq):
 
     def fake_run(cmd, **_):
         r = R()
+        if cmd[0] == "swaymsg":
+            vis = visible[it[0]] if it[0] < len(visible) else True
+            it[0] += 1
+            r.stdout = json.dumps([{"name": "2", "visible": vis}]).encode()
+            if it[0] > len(visible) + len(seq):
+                os.remove(geom)
+            return r
         if cmd[0] == "grim":
             if i[0] >= len(seq):
                 os.remove(geom)  # ends the loop, like `zona off`
@@ -76,7 +91,17 @@ def test_one_shot_per_change_after_it_settles():
     assert run(seq) == [6, 10]  # 2nd identical sample of each slide
 
 
+def test_nothing_captured_while_on_another_workspace():
+    # 3 samples on ws 2, then 5 iterations away (screen there shows something
+    # else, but it must not even be sampled), then back: the zone changed
+    # meanwhile, so it is captured once it is seen stable.
+    seq = [frame(50)] * 3 + [frame(200)] * 3
+    vis = [True] * 3 + [False] * 5 + [True] * 3
+    assert run(seq, vis) == [4]
+
+
 if __name__ == "__main__":
     test_caret_blink_is_ignored()
     test_one_shot_per_change_after_it_settles()
+    test_nothing_captured_while_on_another_workspace()
     print("ok")

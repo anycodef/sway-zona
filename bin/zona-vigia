@@ -6,6 +6,8 @@ Muestrea la zona a media resolución cada INTERVAL s. Cuando difiere de la
 `zona shot` (guarda + portapapeles + parpadeo). Así no captura a mitad de un
 scroll o de una animación. Ignora cambios minúsculos (cursor de texto, etc.).
 Sigue la zona si la cambias; termina si la zona desaparece (zona off).
+Solo mira cuando el escritorio de la zona está a la vista: en otro escritorio
+no muestrea ni captura (lo que haya en esas coordenadas no es tu zona).
 """
 import os
 import signal
@@ -16,6 +18,7 @@ import time
 import numpy as np
 from PIL import Image
 import io
+import json
 
 INTERVAL = 0.4      # s entre muestras
 PIX_DIFF = 24       # diferencia de gris para contar un píxel como cambiado
@@ -24,6 +27,7 @@ MIN_PIX = 40        # ...y al menos esta cantidad (evita disparos por el caret)
 
 state, zona = sys.argv[1], sys.argv[2]
 geomf = os.path.join(state, "geom")
+wsf = os.path.join(state, "ws")
 running = True
 
 
@@ -44,6 +48,22 @@ def read_geom():
         return None
 
 
+def zona_visible():
+    """¿Está a la vista el escritorio de la zona? Sin escritorio guardado: sí."""
+    try:
+        with open(wsf) as f:
+            ws = f.read().strip()
+    except OSError:
+        return True
+    if not ws:
+        return True
+    r = subprocess.run(["swaymsg", "-t", "get_workspaces"], capture_output=True)
+    try:
+        return any(w["name"] == ws and w["visible"] for w in json.loads(r.stdout))
+    except (ValueError, TypeError, KeyError):
+        return True
+
+
 def sample(geom):
     r = subprocess.run(["grim", "-s", "0.5", "-t", "ppm", "-g", geom, "-"],
                        capture_output=True)
@@ -62,8 +82,12 @@ def changed(a, b):
 geom = read_geom()
 base = prev = None
 while running and geom:
-    cur = sample(geom)
-    if cur is not None:
+    # En otro escritorio no se muestrea; prev=None obliga a ver 2 muestras
+    # iguales al volver antes de capturar (la vuelta no cuenta como "quieto").
+    cur = sample(geom) if zona_visible() else None
+    if cur is None:
+        prev = None
+    else:
         if base is None:
             base = cur                                   # referencia inicial
         elif changed(cur, base) and not changed(cur, prev):

@@ -5,8 +5,12 @@ Dibuja un marco tenue alrededor de la región (por fuera, para que nunca salga
 en la captura). Es una capa overlay de layer-shell: sin foco de teclado, los
 clics la atraviesan y está por encima de todo, incluso de ventanas a pantalla
 completa. SIGUSR1 = parpadeo de confirmación, SIGTERM = cerrar.
+
+Pertenece al escritorio guardado en STATE/ws: se suscribe a los eventos de
+escritorio de sway y solo se muestra mientras ese escritorio está a la vista.
 Requiere: gtk-layer-shell (pacman -S gtk-layer-shell).
 """
+import json
 import os
 import re
 import signal
@@ -69,7 +73,50 @@ if visual:
 
 flash = False
 auto = False
-vigia_pidf = os.path.join(os.path.dirname(pidfile), "vigia.pid") if pidfile else None
+state = os.path.dirname(pidfile) if pidfile else None
+vigia_pidf = os.path.join(state, "vigia.pid") if state else None
+
+
+def read_ws():
+    try:
+        with open(os.path.join(state, "ws")) as f:
+            return f.read().strip()
+    except (OSError, TypeError):
+        return ""
+
+
+ws = read_ws()
+
+
+def ws_visible():
+    if not ws:
+        return True
+    r = subprocess.run(["swaymsg", "-t", "get_workspaces"], capture_output=True)
+    try:
+        return any(x["name"] == ws and x["visible"] for x in json.loads(r.stdout))
+    except (ValueError, TypeError, KeyError):
+        return True
+
+
+def sync_visibility():
+    win.set_visible(ws_visible())
+
+
+def on_ws_event(fd, cond):
+    if cond & (GLib.IO_HUP | GLib.IO_ERR):
+        GLib.timeout_add(1000, subscribe)  # p. ej. reinicio de sway: reintentar
+        return False
+    os.read(fd, 65536)  # vaciar; solo nos importa que hubo un cambio
+    sync_visibility()
+    return True
+
+
+def subscribe():
+    p = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", "[\"workspace\"]"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    GLib.io_add_watch(p.stdout.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_ws_event)
+    sync_visibility()
+    return False
 
 
 def refresh_auto():
@@ -163,7 +210,9 @@ if pidfile:
 
 refresh_auto()
 GLib.timeout_add(500, refresh_auto)  # rojo mientras el vigía esté activo
-win.show_all()
+if ws_visible():
+    win.show_all()
+subscribe()
 Gtk.main()
 
 if pidfile:
