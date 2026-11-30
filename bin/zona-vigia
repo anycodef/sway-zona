@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """zona-vigia STATE_DIR ZONA_BIN — captura automática cuando la zona cambia.
 
-Muestrea la zona a media resolución cada INTERVAL s. Captura al empezar (y
+Muestrea la zona a resolución completa cada INTERVAL s. Captura al empezar (y
 cada vez que la zona se redimensiona), para que la "línea" nunca esté vacía.
 Después, cuando difiere de la última captura y luego se queda quieta (2
-muestras seguidas iguales), llama a `zona shot` (guarda + línea + parpadeo). Así no captura a mitad de un
-scroll o de una animación. Ignora cambios minúsculos (cursor de texto, etc.).
+muestras seguidas iguales), llama a `zona shot` (guarda + línea + parpadeo).
+Así no captura a mitad de un scroll o de una animación.
+
+Basta con que cambie un dígito (MIN_PIX píxeles), aunque la zona sea grande:
+pensado también para paneles de monitoreo donde solo cambian números. Para que
+un cursor que parpadea no dispare capturas sin fin, un estado igual a una de
+las dos últimas capturas no se vuelve a capturar.
 Sigue la zona si la cambias; termina si la zona desaparece (zona off).
 Solo mira cuando el escritorio de la zona está a la vista: en otro escritorio
 no muestrea ni captura (lo que haya en esas coordenadas no es tu zona).
@@ -23,8 +28,7 @@ import json
 
 INTERVAL = 0.4      # s entre muestras
 PIX_DIFF = 24       # diferencia de gris para contar un píxel como cambiado
-MIN_FRAC = 0.003    # fracción mínima de píxeles cambiados (0.3 %) para "cambió"
-MIN_PIX = 40        # ...y al menos esta cantidad (evita disparos por el caret)
+MIN_PIX = 15        # píxeles cambiados para decir "cambió" (un dígito ya cuenta)
 
 state, zona = sys.argv[1], sys.argv[2]
 geomf = os.path.join(state, "geom")
@@ -66,7 +70,7 @@ def zona_visible():
 
 
 def sample(geom):
-    r = subprocess.run(["grim", "-s", "0.5", "-t", "ppm", "-g", geom, "-"],
+    r = subprocess.run(["grim", "-t", "ppm", "-g", geom, "-"],
                        capture_output=True)
     if r.returncode != 0:
         return None
@@ -76,12 +80,12 @@ def sample(geom):
 def changed(a, b):
     if a is None or b is None or a.shape != b.shape:
         return True
-    n = int((np.abs(a - b) > PIX_DIFF).sum())
-    return n >= MIN_PIX and n >= MIN_FRAC * a.size
+    return int((np.abs(a - b) > PIX_DIFF).sum()) >= MIN_PIX
 
 
 geom = read_geom()
 base = prev = None
+recent = []  # las dos últimas capturas (anti-parpadeo)
 while running and geom:
     # En otro escritorio no se muestrea; prev=None obliga a ver 2 muestras
     # iguales al volver antes de capturar (la vuelta no cuenta como "quieto").
@@ -91,12 +95,14 @@ while running and geom:
     else:
         if base is None:
             subprocess.run([zona, "shot"])               # captura inicial
-            base = cur
+            base, recent = cur, [cur]
         elif changed(cur, base) and not changed(cur, prev):
-            subprocess.run([zona, "shot"])               # cambió y ya está quieto
+            if all(changed(cur, r) for r in recent):     # estado nuevo de verdad
+                subprocess.run([zona, "shot"])           # cambió y ya está quieto
+                recent = (recent + [cur])[-2:]
             base = cur
         prev = cur
     time.sleep(INTERVAL)
     g = read_geom()
     if g != geom:                                        # zona cambiada o borrada
-        geom, base, prev = g, None, None
+        geom, base, prev, recent = g, None, None, []

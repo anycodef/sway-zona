@@ -74,11 +74,13 @@ región, así que nunca sale en la captura.
 
 ### Cómo decide cuándo capturar
 
-Mira la zona unas 2–3 veces por segundo a media resolución. Captura al
+Mira la zona unas 2–3 veces por segundo a resolución completa. Captura al
 activarla y al terminar de redimensionarla; después, cuando el contenido
 **cambia y luego se queda quieto**, así no guarda fotos a mitad de un
-scroll o de una animación. Ignora cambios minúsculos como el cursor de texto
-parpadeando. El puntero del ratón nunca cuenta (no sale en las capturas).
+scroll o de una animación. Basta con que cambie **un número**, aunque la zona
+sea grande (sirve para paneles de monitoreo). Ignora cambios de unos pocos
+píxeles, y si algo parpadea (un cursor), lo captura como mucho una vez: un
+estado igual a una de las dos últimas capturas no se repite. El puntero del ratón nunca cuenta (no sale en las capturas).
 
 ## Instalación
 
@@ -144,7 +146,7 @@ que no lo maneje.
 | `ZONA_BAR_PROC` | `status.sh` | Nombre del proceso de la barra a refrescar |
 | `ZONA_PASTE_HOLD` | `1.5` | Segundos que la imagen sigue en el portapapeles tras `Mod+Alt+V` |
 
-La sensibilidad de la vigilancia (`INTERVAL`, `PIX_DIFF`, `MIN_FRAC`, `MIN_PIX`)
+La sensibilidad de la vigilancia (`INTERVAL`, `PIX_DIFF`, `MIN_PIX`)
 está al principio de `bin/zona-vigia`.
 
 ## Uso desde terminal

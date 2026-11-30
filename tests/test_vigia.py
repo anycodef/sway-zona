@@ -28,6 +28,19 @@ def frame(v, caret=False):
     return b.getvalue()
 
 
+def big(digit=None, cursor=False):
+    """A large, mostly static monitoring panel (300x700) where only a digit changes."""
+    a = np.zeros((300, 700), np.uint8)
+    a[20:30, 20:680] = 180                      # static text rows
+    if digit is not None:
+        a[100:108, 300:300 + 5 * (digit + 1)] = 200  # a "digit": 40-80 px
+    if cursor:
+        a[250:270, 50:60] = 255                 # 10x20 block cursor
+    b = io.BytesIO()
+    Image.fromarray(a).convert("RGB").save(b, "PPM")
+    return b.getvalue()
+
+
 def run(seq, visible=None, resize_at=None):
     """Feed `seq` as successive grim samples; return sample indexes that triggered a shot.
 
@@ -114,10 +127,25 @@ def test_resizing_the_zone_captures_it_again():
     assert run([frame(50)] * 6, resize_at=3) == [0, 3]
 
 
+def test_single_digit_change_in_large_zone_is_captured():
+    # A number refreshing on a monitoring screen is a tiny fraction of the zone.
+    seq = [big(0)] * 3 + [big(1)] * 3 + [big(2)] * 3
+    assert run(seq) == [0, 4, 7]
+
+
+def test_blinking_block_cursor_is_captured_at_most_once():
+    seq = [big(0)] * 2 + [big(0, cursor=True)] * 2 + [big(0)] * 2 + [big(0, cursor=True)] * 2 + [big(0)] * 2
+    assert run(seq) == [0, 3]
+    # ...but a real change after the blinking is still captured
+    assert run(seq + [big(5)] * 2) == [0, 3, 11]
+
+
 if __name__ == "__main__":
     test_first_sample_is_captured()
     test_caret_blink_is_ignored()
     test_one_shot_per_change_after_it_settles()
     test_nothing_captured_while_on_another_workspace()
     test_resizing_the_zone_captures_it_again()
+    test_single_digit_change_in_large_zone_is_captured()
+    test_blinking_block_cursor_is_captured_at_most_once()
     print("ok")
