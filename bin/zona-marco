@@ -197,12 +197,19 @@ def on_quit():
     return False
 
 
+try:  # PyGObject >= 3.52 movió unix_signal_add a GLibUnix
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLibUnix
+    signal_add = GLibUnix.signal_add
+except (ValueError, ImportError):
+    signal_add = GLib.unix_signal_add
+
 win.connect("draw", on_draw)
 win.connect("destroy", Gtk.main_quit)
 win.input_shape_combine_region(cairo.Region())  # los clics atraviesan el marco
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
+signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
+signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
+signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
 
 if pidfile:
     with open(pidfile, "w") as f:
