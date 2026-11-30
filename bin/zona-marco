@@ -10,18 +10,24 @@ Requiere: gtk-layer-shell (pacman -S gtk-layer-shell).
 import os
 import re
 import signal
+import subprocess
 import sys
 
 import cairo
 import gi
 
-# Ignorar USR1/USR2 desde el primer instante: zona puede avisar antes de que
-# la ventana exista y, sin manejador, la señal mataría el proceso.
-for _s in (signal.SIGUSR1, signal.SIGUSR2):
-    signal.signal(_s, signal.SIG_IGN)
+# Ignorar USR1 desde el primer instante (zona además solo lo manda cuando
+# este proceso ya lo captura; ver usr1() en bin/zona).
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("GtkLayerShell", "0.1")
+try:
+    gi.require_version("GtkLayerShell", "0.1")
+except ValueError:
+    subprocess.run(["notify-send", "-a", "zona", "-u", "critical", "Modo zona",
+                    "No puedo dibujar el marco: falta gtk-layer-shell.\n"
+                    "sudo pacman -S gtk-layer-shell"])
+    sys.exit(1)
 from gi.repository import GLib, Gtk, GtkLayerShell  # noqa: E402
 
 GAP = 2        # px libres entre la región y el marco
@@ -64,6 +70,15 @@ if visual:
 flash = False
 auto = False
 vigia_pidf = os.path.join(os.path.dirname(pidfile), "vigia.pid") if pidfile else None
+
+
+def refresh_auto():
+    global auto
+    now = bool(vigia_pidf and os.path.exists(vigia_pidf))
+    if now != auto:
+        auto = now
+        win.queue_draw()
+    return True
 
 
 def rect(cr, off):
@@ -130,13 +145,6 @@ def on_usr1():
     return True
 
 
-def on_usr2():
-    global auto
-    auto = bool(vigia_pidf and os.path.exists(vigia_pidf))
-    win.queue_draw()
-    return True
-
-
 def on_quit():
     Gtk.main_quit()
     return False
@@ -146,7 +154,6 @@ win.connect("draw", on_draw)
 win.connect("destroy", Gtk.main_quit)
 win.input_shape_combine_region(cairo.Region())  # los clics atraviesan el marco
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, on_usr2)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
 
@@ -154,6 +161,8 @@ if pidfile:
     with open(pidfile, "w") as f:
         f.write(str(os.getpid()))
 
+refresh_auto()
+GLib.timeout_add(500, refresh_auto)  # rojo mientras el vigía esté activo
 win.show_all()
 Gtk.main()
 

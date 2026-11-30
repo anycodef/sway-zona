@@ -34,6 +34,15 @@ marco_on() {
 	echo $! >"$PIDF"
 }
 
+# Manda SIGUSR1 solo si el proceso ya lo captura (SigCgt, bit 10). Sin manejador,
+# SIGUSR1 lo mataría: pasa con un marco que aún está arrancando o con una barra
+# de estado que no lo usa.
+usr1() {
+	local cgt
+	cgt="$(sed -n 's/^SigCgt:\s*//p' "/proc/$1/status" 2>/dev/null)" || return 0
+	if (( 16#${cgt:-0} & 0x200 )); then kill -USR1 "$1" 2>/dev/null || true; fi
+}
+
 avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
 
 elegir() {
@@ -58,7 +67,7 @@ capturar() {
 	out="$OUTDIR/zona-$(date +%Y%m%d-%H%M%S-%3N).png"
 	grim -g "$g" "$out"
 	wl-copy --type image/png <"$out"
-	if p=$(marco_pid); then kill -USR1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
+	if p=$(marco_pid); then usr1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
 }
 
 VPIDF="$STATE/vigia.pid"
@@ -70,12 +79,10 @@ vigia_pid() {
 	grep -qs zona-vigia "/proc/$p/cmdline" || return 1
 	echo "$p"
 }
-redibujar() { local p; if p=$(marco_pid); then kill -USR2 "$p" 2>/dev/null || true; fi; }
 vigia_off() {
 	local p
 	if p=$(vigia_pid); then kill "$p" 2>/dev/null || true; fi
 	rm -f "$VPIDF"
-	redibujar
 }
 auto() {
 	if vigia_pid >/dev/null; then
@@ -87,7 +94,6 @@ auto() {
 	marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
 	setsid "$VIGIA" "$STATE" "$(readlink -f "$0")" </dev/null >/dev/null 2>&1 &
 	echo $! >"$VPIDF"
-	redibujar
 	avisar "Auto: capturo cada vez que la zona cambie (Mod+Alt+A para parar)" 2500
 }
 
