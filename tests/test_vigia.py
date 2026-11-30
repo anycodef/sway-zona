@@ -28,7 +28,7 @@ def frame(v, caret=False):
     return b.getvalue()
 
 
-def run(seq, visible=None):
+def run(seq, visible=None, resize_at=None):
     """Feed `seq` as successive grim samples; return sample indexes that triggered a shot.
 
     `visible`, if given, is one bool per loop iteration: whether the zone's
@@ -63,6 +63,9 @@ def run(seq, visible=None):
             else:
                 r.stdout = seq[i[0]]
                 i[0] += 1
+                if resize_at is not None and i[0] == resize_at:
+                    with open(geom, "w") as f:  # what zona-marco writes on release
+                        f.write("0,0 300x150\n")
         else:
             shots.append(i[0] - 1)
         return r
@@ -105,9 +108,16 @@ def test_nothing_captured_while_on_another_workspace():
     assert run(seq, vis) == [0, 4]
 
 
+def test_resizing_the_zone_captures_it_again():
+    # Dragging a corner is an intent to capture: the new size is captured
+    # right away, even though the content itself did not change.
+    assert run([frame(50)] * 6, resize_at=3) == [0, 3]
+
+
 if __name__ == "__main__":
     test_first_sample_is_captured()
     test_caret_blink_is_ignored()
     test_one_shot_per_change_after_it_settles()
     test_nothing_captured_while_on_another_workspace()
+    test_resizing_the_zone_captures_it_again()
     print("ok")
