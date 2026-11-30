@@ -131,16 +131,18 @@ vigia_off() {
 	rm -f "$VPIDF"
 }
 
-# Mod+Alt+V: pega la última captura de zona SIN tocar tu portapapeles.
-# La ofrece para un único pegado (wl-copy --paste-once), pulsa Ctrl+V con wtype
-# y, al consumirse, restaura lo que tenías copiado. Sin wtype: queda lista para
-# tu próximo Ctrl+V (una vez) y luego se restaura igual.
+# Mod+Alt+V: pega la última captura de zona sin perder tu portapapeles.
+# Pone la imagen en el portapapeles, pulsa Ctrl+V con wtype y, un momento
+# después, restaura lo que tenías copiado. No se ofrece "para un solo pegado":
+# Chrome lee el portapapeles en cuanto cambia y webs como WhatsApp o Docs lo
+# vuelven a leer al pegar, así que la imagen tiene que seguir ahí un rato.
+# Sin wtype: queda lista unos segundos para que pulses Ctrl+V tú.
 # Registro de cada pegado, para diagnosticar apps donde no pega
 PLOG="${XDG_RUNTIME_DIR:-/tmp}/zona-paste.log"
 plog() { printf '%s %s\n' "$(date +%H:%M:%S.%3N)" "$*" >>"$PLOG" 2>/dev/null || true; }
 
 pegar() {
-	local img prev tipo t cp espera=5 app
+	local img prev tipo t app
 	img="$(cat "$STATE/ultima" 2>/dev/null)" || true
 	app="$(swaymsg -t get_tree 2>/dev/null | python3 -c '
 import json, sys
@@ -161,21 +163,17 @@ print(f(json.load(sys.stdin)) or "?")' 2>/dev/null)" || app="?"
 	[[ -z $tipo ]] && tipo="$(wl-paste --list-types 2>/dev/null | head -n1)" || true
 	[[ -n $tipo ]] && wl-paste --no-newline --type "$tipo" >"$prev" 2>/dev/null || tipo=""
 
-	wl-copy --foreground --paste-once --type image/png <"$img" &
-	cp=$!
-	sleep 0.1
+	wl-copy --type image/png <"$img"
+	sleep 0.15
 	if command -v wtype >/dev/null; then
 		wtype -M ctrl -k v -m ctrl; plog "wtype rc=$? (portapapeles previo: ${tipo:-vacío})"
+		sleep "${ZONA_PASTE_HOLD:-1.5}"
 	else
-		espera=60
-		avisar "Captura lista: pégala con Ctrl+V (una vez)" 2000
+		avisar "Captura lista: pégala con Ctrl+V (8 s)" 2000
+		sleep 8
 	fi
-	# Esperar a que se consuma el pegado (o rendirse), y restaurar
-	for ((t = 0; t < espera * 10; t++)); do kill -0 "$cp" 2>/dev/null || break; sleep 0.1; done
-	if kill -0 "$cp" 2>/dev/null; then plog "la app NO pidió la imagen en ${espera}s"; else plog "la app pidió la imagen a los ~$((t * 100)) ms"; fi
-	kill "$cp" 2>/dev/null || true
-	wait "$cp" 2>/dev/null || true
 	if [[ -n $tipo ]]; then wl-copy --type "$tipo" <"$prev"; else wl-copy --clear; fi
+	plog "portapapeles restaurado (${tipo:-vacío})"
 	rm -f "$prev"
 }
 
