@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""zona-marco "X,Y WxH" PIDFILE
+
+Dibuja un marco tenue alrededor de la región (por fuera, para que nunca salga
+en la captura). Es una capa overlay de layer-shell: sin foco de teclado, los
+clics la atraviesan y está por encima de todo, incluso de ventanas a pantalla
+completa. SIGUSR1 = parpadeo de confirmación, SIGTERM = cerrar.
+Requiere: gtk-layer-shell (pacman -S gtk-layer-shell).
+"""
+import os
+import re
+import signal
+import sys
+
+import cairo
+import gi
+
+# Ignorar USR1 desde el primer instante: zona puede avisar antes de que
+# la ventana exista y, sin manejador, la señal mataría el proceso.
+for _s in (signal.SIGUSR1,):
+    signal.signal(_s, signal.SIG_IGN)
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import GLib, Gtk, GtkLayerShell  # noqa: E402
+
+GAP = 2        # px libres entre la región y el marco
+CORNER = 16    # largo de las esquinas resaltadas
+PAD = GAP + 4  # margen total que ocupa el marco fuera de la región
+FLASH_MS = 220
+
+m = re.fullmatch(r"(-?\d+),(-?\d+) (\d+)x(\d+)", sys.argv[1].strip())
+if not m:
+    sys.exit(f"geometría inválida: {sys.argv[1]!r}")
+x, y, w, h = map(int, m.groups())
+pidfile = sys.argv[2] if len(sys.argv) > 2 else None
+
+win = Gtk.Window()
+mon = win.get_display().get_monitor_at_point(x + w // 2, y + h // 2)
+mg = mon.get_geometry()
+
+# Rectángulo de la superficie, en coordenadas del monitor, recortado a él
+lx, ty = x - mg.x, y - mg.y
+L, T = max(lx - PAD, 0), max(ty - PAD, 0)
+R, B = min(lx + w + PAD, mg.width), min(ty + h + PAD, mg.height)
+zx, zy = lx - L, ty - T  # región dentro de la superficie
+
+GtkLayerShell.init_for_window(win)
+GtkLayerShell.set_namespace(win, "zona")
+GtkLayerShell.set_monitor(win, mon)
+GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+GtkLayerShell.set_exclusive_zone(win, -1)  # no lo desplaza la barra
+GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.LEFT, True)
+GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
+GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, L)
+GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, T)
+win.set_size_request(R - L, B - T)
+win.set_app_paintable(True)
+visual = win.get_screen().get_rgba_visual()
+if visual:
+    win.set_visual(visual)
+
+flash = False
+
+
+def rect(cr, off):
+    cr.rectangle(zx - off, zy - off, w + 2 * off, h + 2 * off)
+
+
+def corners(cr, off):
+    x0, y0, x1, y1 = zx - off, zy - off, zx + w + off, zy + h + off
+    c = min(CORNER, w // 3 + 1, h // 3 + 1)
+    for (cx, cy, dx, dy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+        cr.move_to(cx + dx * c, cy)
+        cr.line_to(cx, cy)
+        cr.line_to(cx, cy + dy * c)
+
+
+def on_draw(_w, cr):
+    cr.set_operator(cairo.OPERATOR_SOURCE)
+    cr.set_source_rgba(0, 0, 0, 0)
+    cr.paint()
+    cr.set_operator(cairo.OPERATOR_OVER)
+    if flash:
+        cr.set_source_rgba(0.29, 0.87, 0.5, 0.95)
+        cr.set_line_width(3)
+        rect(cr, GAP + 1.5)
+        cr.stroke()
+        return
+    # Línea fina: halo oscuro + línea clara -> se ve en fondos claros y oscuros
+    cr.set_line_width(1)
+    cr.set_source_rgba(0, 0, 0, 0.30)
+    rect(cr, GAP + 1.5)
+    cr.stroke()
+    cr.set_source_rgba(1, 1, 1, 0.40)
+    rect(cr, GAP + 0.5)
+    cr.stroke()
+    # Esquinas algo más marcadas
+    cr.set_line_width(2)
+    cr.set_source_rgba(0, 0, 0, 0.45)
+    corners(cr, GAP + 2)
+    cr.stroke()
+    cr.set_source_rgba(1, 1, 1, 0.85)
+    corners(cr, GAP + 1)
+    cr.stroke()
+
+
+def end_flash():
+    global flash
+    flash = False
+    win.queue_draw()
+    return False
+
+
+def on_usr1():
+    global flash
+    flash = True
+    win.queue_draw()
+    GLib.timeout_add(FLASH_MS, end_flash)
+    return True
+
+
+def on_quit():
+    Gtk.main_quit()
+    return False
+
+
+win.connect("draw", on_draw)
+win.connect("destroy", Gtk.main_quit)
+win.input_shape_combine_region(cairo.Region())  # los clics atraviesan el marco
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_usr1)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_quit)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_quit)
+
+if pidfile:
+    with open(pidfile, "w") as f:
+        f.write(str(os.getpid()))
+
+win.show_all()
+Gtk.main()
+
+if pidfile:
+    try:
+        with open(pidfile) as f:
+            if f.read().strip() == str(os.getpid()):
+                os.remove(pidfile)
+    except OSError:
+        pass

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# zona — "modo zona": eliges una región UNA vez, queda marcada con un marco
+# tenue (no roba clics ni foco) y la capturas cuantas veces quieras.
+#
+#   $mod+Alt+s   zona          capturar la zona (si aún no hay, primero la eliges)
+#   $mod+Alt+r   zona set      cambiar la zona   (Esc en la selección = conservar la anterior)
+#   $mod+Alt+q   zona off      salir del modo    (quita el marco)
+#
+# Cada captura va al portapapeles y a $ZONA_DIR (por defecto ~/Pictures/zona),
+# así no pierdes las anteriores. El marco se dibuja por FUERA de la región,
+# nunca sale en la imagen; parpadea en verde al capturar.
+set -euo pipefail
+
+STATE="${ZONA_STATE:-${XDG_RUNTIME_DIR:-/tmp}/zona}"
+GEOMF="$STATE/geom"
+PIDF="$STATE/marco.pid"
+OUTDIR="${ZONA_DIR:-$HOME/Pictures/zona}"
+MARCO="$(dirname "$(readlink -f "$0")")/zona-marco"
+
+marco_pid() {
+	local p
+	[[ -s $PIDF ]] || return 1
+	p="$(<"$PIDF")"
+	grep -qs zona-marco "/proc/$p/cmdline" || return 1
+	echo "$p"
+}
+marco_off() { local p; if p=$(marco_pid); then kill "$p" 2>/dev/null || true; fi; rm -f "$PIDF"; }
+marco_on() {
+	marco_off
+	mkdir -p "$STATE"
+	# setsid sin -f no hace fork aquí, así que $! es el PID real del marco
+	setsid "$MARCO" "$1" "$PIDF" </dev/null >/dev/null 2>&1 &
+	echo $! >"$PIDF"
+}
+
+avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
+
+elegir() {
+	local g nuevo=1
+	[[ -s $GEOMF ]] && nuevo=0
+	g="$(slurp -d)" || return 1          # Esc = cancelar (se conserva la zona anterior)
+	mkdir -p "$STATE"
+	printf '%s\n' "$g" >"$GEOMF"
+	marco_on "$g"
+	((nuevo)) && avisar "Mod+Alt+S captura · Mod+Alt+R cambia zona · Mod+Alt+Q sale"
+	return 0
+}
+
+capturar() {
+	if [[ ! -s $GEOMF ]]; then
+		elegir || exit 0
+		return 0                          # 1ª pulsación: solo fija la zona
+	fi
+	local g out p
+	g="$(<"$GEOMF")"
+	mkdir -p "$OUTDIR"
+	out="$OUTDIR/zona-$(date +%Y%m%d-%H%M%S-%3N).png"
+	grim -g "$g" "$out"
+	wl-copy --type image/png <"$out"
+	if p=$(marco_pid); then kill -USR1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
+}
+
+case "${1:-}" in
+	"" | shot) capturar ;;
+	set)       elegir || true ;;
+	off)       marco_off; rm -f "$GEOMF" ;;
+	*)         echo "uso: zona [shot|set|off]" >&2; exit 2 ;;
+esac
