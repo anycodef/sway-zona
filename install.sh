@@ -9,12 +9,12 @@ SWAYCFG="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
 
 # 1. Dependencias
 falta=()
-for c in grim slurp wl-copy notify-send python3; do command -v "$c" >/dev/null || falta+=("$c"); done
+for c in grim slurp wl-copy notify-send python3 wtype; do command -v "$c" >/dev/null || falta+=("$c"); done
 python3 -c 'import gi; gi.require_version("GtkLayerShell", "0.1")' 2>/dev/null || falta+=(gtk-layer-shell)
 python3 -c 'import numpy, PIL' 2>/dev/null || falta+=(python-numpy python-pillow)
 if ((${#falta[@]})); then
 	echo "Faltan dependencias: ${falta[*]}"
-	echo "En Arch:  sudo pacman -S --needed grim slurp wl-clipboard libnotify gtk-layer-shell python-gobject python-cairo python-numpy python-pillow"
+	echo "En Arch:  sudo pacman -S --needed grim slurp wl-clipboard libnotify wtype gtk-layer-shell python-gobject python-cairo python-numpy python-pillow"
 	echo
 fi
 
@@ -28,7 +28,7 @@ done
 
 # 3. Atajos de sway
 if [[ -f $SWAYCFG/config ]]; then
-	if grep -qE 'zona(\.conf| set| auto| off)' "$SWAYCFG/config"; then
+	if grep -qE 'zona(\.conf| set| auto| off| paste)' "$SWAYCFG/config"; then
 		echo "sway: tu config ya tiene atajos de zona, no la toco"
 	else
 		cp "$SRC/sway/zona.conf" "$SWAYCFG/zona.conf"

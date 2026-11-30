@@ -4,16 +4,18 @@
 #
 #   $mod+Alt+s   zona       sin zona: la eliges y queda vigilada (captura sola
 #                           cada vez que cambia); con zona: captura al momento
+#   $mod+Alt+v   zona paste pega la última captura de zona (tu portapapeles no se toca)
 #   $mod+Alt+q   zona off   cierra: quita el marco y deja de vigilar
 #
 #   (solo terminal)  zona set   cambiar la zona · zona auto   alternar vigilancia
-#                    zona shot  capturar sin activar nada
+#                    zona shot  captura "de línea" (la que usa el vigía)
 #
 # La zona pertenece al escritorio donde la eliges: en otro escritorio el marco
 # se oculta y no se captura nada hasta que vuelvas.
 #
-# Cada captura va al portapapeles y a $ZONA_DIR (por defecto ~/Pictures/zona),
-# así no pierdes las anteriores.
+# Las capturas automáticas NO tocan el portapapeles: van a la "línea" de zona
+# (se pegan con Mod+Alt+V) y a $ZONA_DIR (por defecto ~/Pictures/zona). La
+# captura manual (Mod+Alt+S con zona activa) además va al portapapeles normal.
 #
 # El marco se dibuja por FUERA de la región, nunca sale en la imagen; parpadea
 # en verde al capturar y es rojo mientras vigila.
@@ -91,17 +93,20 @@ elegir() {
 	return 0
 }
 
+# capturar auto   -> la deja solo en la "línea" de zona (Mod+Alt+V); tu portapapeles no se toca
+# capturar manual -> además la copia al portapapeles normal (la pediste tú)
 capturar() {
-	local g out p
+	local modo=$1 g out p
 	g="$(<"$GEOMF")"
 	if ! zona_visible; then
-		[[ ${1:-} == quiet ]] || avisar "La zona está en el escritorio $(<"$WSF")" 1500
+		[[ $modo == auto ]] || avisar "La zona está en el escritorio $(<"$WSF")" 1500
 		return 0
 	fi
 	mkdir -p "$OUTDIR"
 	out="$OUTDIR/zona-$(date +%Y%m%d-%H%M%S-%3N).png"
 	grim -g "$g" "$out"
-	wl-copy --type image/png <"$out"
+	printf '%s\n' "$out" >"$STATE/ultima"
+	[[ $modo == manual ]] && wl-copy --type image/png <"$out"
 	if p=$(marco_pid); then usr1 "$p"; else marco_on "$g"; fi   # parpadeo / restaurar marco
 }
 
@@ -125,27 +130,62 @@ vigia_off() {
 	rm -f "$VPIDF"
 }
 
+# Mod+Alt+V: pega la última captura de zona SIN tocar tu portapapeles.
+# La ofrece para un único pegado (wl-copy --paste-once), pulsa Ctrl+V con wtype
+# y, al consumirse, restaura lo que tenías copiado. Sin wtype: queda lista para
+# tu próximo Ctrl+V (una vez) y luego se restaura igual.
+pegar() {
+	local img prev tipo t cp espera=5
+	img="$(cat "$STATE/ultima" 2>/dev/null)" || true
+	if [[ ! -s $img ]]; then avisar "Aún no hay capturas de zona" 1500; return 0; fi
+	# Guardar el portapapeles actual (su mejor tipo: imagen o texto)
+	prev="$(mktemp "${TMPDIR:-/tmp}/zona-clip.XXXXXX")"
+	tipo=""
+	for t in image/png 'text/plain;charset=utf-8' text/plain UTF8_STRING; do
+		if wl-paste --list-types 2>/dev/null | grep -qxF "$t"; then tipo=$t; break; fi
+	done
+	[[ -z $tipo ]] && tipo="$(wl-paste --list-types 2>/dev/null | head -n1)" || true
+	[[ -n $tipo ]] && wl-paste --no-newline --type "$tipo" >"$prev" 2>/dev/null || tipo=""
+
+	wl-copy --foreground --paste-once --type image/png <"$img" &
+	cp=$!
+	sleep 0.1
+	if command -v wtype >/dev/null; then
+		wtype -M ctrl -k v -m ctrl
+	else
+		espera=60
+		avisar "Captura lista: pégala con Ctrl+V (una vez)" 2000
+	fi
+	# Esperar a que se consuma el pegado (o rendirse), y restaurar
+	for ((t = 0; t < espera * 10; t++)); do kill -0 "$cp" 2>/dev/null || break; sleep 0.1; done
+	kill "$cp" 2>/dev/null || true
+	wait "$cp" 2>/dev/null || true
+	if [[ -n $tipo ]]; then wl-copy --type "$tipo" <"$prev"; else wl-copy --clear; fi
+	rm -f "$prev"
+}
+
 # Mod+Alt+S: sin zona -> elegirla y vigilarla; con zona -> captura inmediata
 principal() {
 	if [[ -s $GEOMF ]]; then
 		marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
 		vigia_on
 		barra
-		capturar
+		capturar manual
 		return 0
 	fi
 	elegir || exit 0
 	vigia_on
 	barra
 	avisar "Vigilando la zona: capturo cada vez que cambie.
-Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3000
+Mod+Alt+V pega lo último · Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3500
 }
 
 case "${1:-}" in
 	"")   principal ;;
-	shot) if [[ -s $GEOMF ]]; then capturar quiet; fi ;;
+	shot) if [[ -s $GEOMF ]]; then capturar auto; fi ;;
+	paste) pegar ;;
 	set)  elegir || true; barra ;;
 	auto) if vigia_pid >/dev/null; then vigia_off; else [[ -s $GEOMF ]] || elegir || exit 0; vigia_on; fi ;;
-	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF"; barra ;;
-	*)    echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
+	off)  vigia_off; marco_off; rm -f "$GEOMF" "$WSF" "$STATE/ultima"; barra ;;
+	*)    echo "uso: zona [shot|paste|set|auto|off]" >&2; exit 2 ;;
 esac
