@@ -2,14 +2,18 @@
 # zona — "modo zona": eliges una región UNA vez, queda marcada con un marco
 # tenue (no roba clics ni foco) y la capturas cuantas veces quieras.
 #
-#   $mod+Alt+s   zona          capturar la zona (si aún no hay, primero la eliges)
-#   $mod+Alt+r   zona set      cambiar la zona   (Esc en la selección = conservar la anterior)
-#   $mod+Alt+a   zona auto     captura sola cada vez que la zona cambia (otra vez = parar)
-#   $mod+Alt+q   zona off      salir del modo    (quita el marco y para el auto)
+#   $mod+Alt+s   zona       sin zona: la eliges y queda vigilada (captura sola
+#                           cada vez que cambia); con zona: captura al momento
+#   $mod+Alt+q   zona off   cierra: quita el marco y deja de vigilar
+#
+#   (solo terminal)  zona set   cambiar la zona · zona auto   alternar vigilancia
+#                    zona shot  capturar sin activar nada
 #
 # Cada captura va al portapapeles y a $ZONA_DIR (por defecto ~/Pictures/zona),
-# así no pierdes las anteriores. El marco se dibuja por FUERA de la región,
-# nunca sale en la imagen; parpadea en verde al capturar y se pone rojo en auto.
+# así no pierdes las anteriores.
+#
+# El marco se dibuja por FUERA de la región, nunca sale en la imagen; parpadea
+# en verde al capturar y es rojo mientras vigila.
 set -euo pipefail
 
 STATE="${ZONA_STATE:-${XDG_RUNTIME_DIR:-/tmp}/zona}"
@@ -35,8 +39,7 @@ marco_on() {
 }
 
 # Manda SIGUSR1 solo si el proceso ya lo captura (SigCgt, bit 10). Sin manejador,
-# SIGUSR1 lo mataría: pasa con un marco que aún está arrancando o con una barra
-# de estado que no lo usa.
+# SIGUSR1 lo mataría: pasa con un marco que aún está arrancando.
 usr1() {
 	local cgt
 	cgt="$(sed -n 's/^SigCgt:\s*//p' "/proc/$1/status" 2>/dev/null)" || return 0
@@ -46,21 +49,15 @@ usr1() {
 avisar() { notify-send -a zona -t "${2:-2500}" "Modo zona" "$1" 2>/dev/null || true; }
 
 elegir() {
-	local g nuevo=1
-	[[ -s $GEOMF ]] && nuevo=0
+	local g
 	g="$(slurp -d)" || return 1          # Esc = cancelar (se conserva la zona anterior)
 	mkdir -p "$STATE"
 	printf '%s\n' "$g" >"$GEOMF"
 	marco_on "$g"
-	((nuevo)) && avisar "Mod+Alt+S captura · Mod+Alt+A auto · Mod+Alt+R cambia zona · Mod+Alt+Q sale"
 	return 0
 }
 
 capturar() {
-	if [[ ! -s $GEOMF ]]; then
-		elegir || exit 0
-		return 0                          # 1ª pulsación: solo fija la zona
-	fi
 	local g out p
 	g="$(<"$GEOMF")"
 	mkdir -p "$OUTDIR"
@@ -79,28 +76,36 @@ vigia_pid() {
 	grep -qs zona-vigia "/proc/$p/cmdline" || return 1
 	echo "$p"
 }
+vigia_on() {
+	vigia_pid >/dev/null && return 0
+	setsid "$VIGIA" "$STATE" "$(readlink -f "$0")" </dev/null >/dev/null 2>&1 &
+	echo $! >"$VPIDF"
+}
 vigia_off() {
 	local p
 	if p=$(vigia_pid); then kill "$p" 2>/dev/null || true; fi
 	rm -f "$VPIDF"
 }
-auto() {
-	if vigia_pid >/dev/null; then
-		vigia_off
-		avisar "Auto: apagado" 1500
+
+# Mod+Alt+S: sin zona -> elegirla y vigilarla; con zona -> captura inmediata
+principal() {
+	if [[ -s $GEOMF ]]; then
+		marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
+		vigia_on
+		capturar
 		return 0
 	fi
-	[[ -s $GEOMF ]] || elegir || exit 0
-	marco_pid >/dev/null || marco_on "$(<"$GEOMF")"
-	setsid "$VIGIA" "$STATE" "$(readlink -f "$0")" </dev/null >/dev/null 2>&1 &
-	echo $! >"$VPIDF"
-	avisar "Auto: capturo cada vez que la zona cambie (Mod+Alt+A para parar)" 2500
+	elegir || exit 0
+	vigia_on
+	avisar "Vigilando la zona: capturo cada vez que cambie.
+Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3000
 }
 
 case "${1:-}" in
-	"" | shot) capturar ;;
-	set)       elegir || true ;;
-	auto)      auto ;;
-	off)       vigia_off; marco_off; rm -f "$GEOMF" ;;
-	*)         echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
+	"")   principal ;;
+	shot) if [[ -s $GEOMF ]]; then capturar; fi ;;
+	set)  elegir || true ;;
+	auto) if vigia_pid >/dev/null; then vigia_off; else [[ -s $GEOMF ]] || elegir || exit 0; vigia_on; fi ;;
+	off)  vigia_off; marco_off; rm -f "$GEOMF" ;;
+	*)    echo "uso: zona [shot|set|auto|off]" >&2; exit 2 ;;
 esac
