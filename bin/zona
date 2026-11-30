@@ -138,7 +138,7 @@ vigia_off() {
 pegar() {
 	local img prev tipo t cp espera=5
 	img="$(cat "$STATE/ultima" 2>/dev/null)" || true
-	if [[ ! -s $img ]]; then avisar "Aún no hay capturas de zona" 1500; return 0; fi
+	if [[ ! -s $img ]]; then avisar "No hay zona activa: actívala con Mod+Alt+S" 2500; return 0; fi
 	# Guardar el portapapeles actual (su mejor tipo: imagen o texto)
 	prev="$(mktemp "${TMPDIR:-/tmp}/zona-clip.XXXXXX")"
 	tipo=""
@@ -177,8 +177,8 @@ principal() {
 	elegir || exit 0
 	vigia_on
 	barra
-	avisar "Vigilando la zona: capturo cada vez que cambie.
-Mod+Alt+V pega lo último · Mod+Alt+S captura ya · Mod+Alt+Q cierra" 3500
+	avisar "Zona activa: se captura sola cada vez que cambia.
+Para pegarla: Mod+Alt+V  ·  Para cerrar: Mod+Alt+Q" 4000
 }
 
 case "${1:-}" in

@@ -14,12 +14,21 @@ Pensado para clases, slides, vídeos, dashboards, chats…
 | **Mod + Alt + V** | Pega la última captura de zona en la ventana enfocada. Tu `Ctrl+C` / `Ctrl+V` no se tocan. |
 | **Mod + Alt + Q** | Cierra: quita el marco y deja de vigilar. |
 
-### Flujo típico
+### Paso a paso
 
-1. `Mod + Alt + S` → arrastra sobre la zona que te interesa (p. ej. la slide del profesor).
-2. Sigue con lo tuyo: copia y pega normal con `Ctrl+C` / `Ctrl+V`.
-3. Cuando quieras la última slide en tus apuntes → `Mod + Alt + V`.
-4. `Mod + Alt + Q` cuando termines.
+1. **`Mod + Alt + S`** y arrastra con el ratón sobre lo que te interesa (p. ej.
+   la slide del profesor). Aparece un marco con esquinas rojas: la zona está
+   activa y **ya tiene su primera captura**.
+2. Sigue con lo tuyo. Cada vez que el contenido de la zona cambia, se vuelve a
+   capturar sola (el marco parpadea en verde). Tu `Ctrl+C` / `Ctrl+V` normal
+   sigue funcionando como siempre.
+3. Pon el cursor donde quieras la imagen (tus apuntes, un chat…) y pulsa
+   **`Mod + Alt + V`**: se pega la última captura de la zona.
+4. Cuando termines, **`Mod + Alt + Q`**.
+
+`Mod + Alt + V` pega en apps que aceptan imágenes con `Ctrl+V` (navegador,
+LibreOffice, Obsidian, chats…). En una terminal no pega nada: las terminales
+no aceptan imágenes.
 
 ### Dos portapapeles
 
@@ -40,9 +49,8 @@ Todas las capturas se guardan además en `~/Pictures/zona/`.
 
 Arrastra cualquiera de las **4 esquinas** del marco para agrandar o achicar la
 zona. Al pasar el ratón por una esquina, el cursor cambia y la esquina se
-resalta; al soltar, la zona nueva queda guardada y la vigilancia sigue con ella
-(el cambio de tamaño no cuenta como "la zona cambió", así que no dispara una
-captura). Fuera de las esquinas, el marco deja pasar todos los clics.
+resalta; al soltar, la zona nueva queda guardada, se toma una captura con el
+tamaño nuevo y la vigilancia sigue con ella. Fuera de las esquinas, el marco deja pasar todos los clics.
 
 ### La zona pertenece a su escritorio
 
@@ -63,8 +71,9 @@ región, así que nunca sale en la captura.
 
 ### Cómo decide cuándo capturar
 
-Mira la zona unas 2–3 veces por segundo a media resolución. Captura cuando el
-contenido **cambia y luego se queda quieto**, así no guarda fotos a mitad de un
+Mira la zona unas 2–3 veces por segundo a media resolución. Captura al
+activarla y al terminar de redimensionarla; después, cuando el contenido
+**cambia y luego se queda quieto**, así no guarda fotos a mitad de un
 scroll o de una animación. Ignora cambios minúsculos como el cursor de texto
 parpadeando. El puntero del ratón nunca cuenta (no sale en las capturas).
 

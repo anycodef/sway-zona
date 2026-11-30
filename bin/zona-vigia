@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """zona-vigia STATE_DIR ZONA_BIN — captura automática cuando la zona cambia.
 
-Muestrea la zona a media resolución cada INTERVAL s. Cuando difiere de la
-última captura y luego se queda quieta (2 muestras seguidas iguales), llama a
-`zona shot` (guarda + portapapeles + parpadeo). Así no captura a mitad de un
+Muestrea la zona a media resolución cada INTERVAL s. Captura al empezar (y
+cada vez que la zona se redimensiona), para que la "línea" nunca esté vacía.
+Después, cuando difiere de la última captura y luego se queda quieta (2
+muestras seguidas iguales), llama a `zona shot` (guarda + línea + parpadeo). Así no captura a mitad de un
 scroll o de una animación. Ignora cambios minúsculos (cursor de texto, etc.).
 Sigue la zona si la cambias; termina si la zona desaparece (zona off).
 Solo mira cuando el escritorio de la zona está a la vista: en otro escritorio
@@ -89,7 +90,8 @@ while running and geom:
         prev = None
     else:
         if base is None:
-            base = cur                                   # referencia inicial
+            subprocess.run([zona, "shot"])               # captura inicial
+            base = cur
         elif changed(cur, base) and not changed(cur, prev):
             subprocess.run([zona, "shot"])               # cambió y ya está quieto
             base = cur

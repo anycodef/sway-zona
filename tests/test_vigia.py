@@ -77,8 +77,13 @@ def run(seq, visible=None):
     return shots
 
 
+def test_first_sample_is_captured():
+    # The zone's "line" must never be empty: Mod+Alt+V right after activating works.
+    assert run([frame(50)] * 3) == [0]
+
+
 def test_caret_blink_is_ignored():
-    assert run([frame(50)] * 3 + [frame(50, True), frame(50)] * 3) == []
+    assert run([frame(50)] * 3 + [frame(50, True), frame(50)] * 3) == [0]
 
 
 def test_one_shot_per_change_after_it_settles():
@@ -88,7 +93,7 @@ def test_one_shot_per_change_after_it_settles():
         + [frame(200)] * 4          # new slide, stable
         + [frame(10)] * 3           # another slide
     )
-    assert run(seq) == [6, 10]  # 2nd identical sample of each slide
+    assert run(seq) == [0, 6, 10]  # start + 2nd identical sample of each slide
 
 
 def test_nothing_captured_while_on_another_workspace():
@@ -97,10 +102,11 @@ def test_nothing_captured_while_on_another_workspace():
     # meanwhile, so it is captured once it is seen stable.
     seq = [frame(50)] * 3 + [frame(200)] * 3
     vis = [True] * 3 + [False] * 5 + [True] * 3
-    assert run(seq, vis) == [4]
+    assert run(seq, vis) == [0, 4]
 
 
 if __name__ == "__main__":
+    test_first_sample_is_captured()
     test_caret_blink_is_ignored()
     test_one_shot_per_change_after_it_settles()
     test_nothing_captured_while_on_another_workspace()
